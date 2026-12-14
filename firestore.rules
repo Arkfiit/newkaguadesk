@@ -1,0 +1,878 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidCurrency(c) {
+      return c in ['UGX', 'KES', 'TZS', 'NGN', 'GHS', 'ZAR', 'USD'];
+    }
+
+    function isValidChannel(ch) {
+      return ch in ['whatsapp', 'telegram', 'manual'];
+    }
+
+    function isValidBotChannel(ch) {
+      return ch in ['whatsapp', 'telegram'];
+    }
+
+    function isValidPaymentMethod(pm) {
+      return pm in ['MTN MoMo', 'Airtel Money', 'Cash', 'Bank Transfer', 'Credit'];
+    }
+
+    function isBusinessOwner(businessId) {
+      return exists(/databases/$(database)/documents/businesses/$(businessId))
+        && get(/databases/$(database)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid;
+    }
+
+    function isPublishedStorefront(shopSlug) {
+      return exists(/databases/$(database)/documents/storefronts/$(shopSlug))
+        && get(/databases/$(database)/documents/storefronts/$(shopSlug)).data.shopPublished == true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Helpers
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'avatarUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusiness(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'country', 'city', 'defaultCurrency',
+          'highValueThreshold', 'seeded', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'industry', 'country', 'city', 'defaultCurrency',
+          'highValueThreshold', 'whatsappHandle', 'telegramHandle',
+          'shopSlug', 'shopHeadline', 'shopDescription', 'shopBannerUrl', 'logoUrl',
+          'shopPublished', 'acceptedPayments', 'paymentInstructions',
+          'momoPayInfo', 'airtelPayInfo', 'bankTransferInfo', 'deliveryInfo', 'categoryOrder',
+          'seeded', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && (!('industry' in data) || (data.industry is string && data.industry.size() <= 80))
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.defaultCurrency is string && isValidCurrency(data.defaultCurrency)
+        && data.highValueThreshold is number && data.highValueThreshold >= 0
+        && (!('whatsappHandle' in data) || (data.whatsappHandle is string && data.whatsappHandle.size() <= 80))
+        && (!('telegramHandle' in data) || (data.telegramHandle is string && data.telegramHandle.size() <= 80))
+        && (!('shopSlug' in data) || (data.shopSlug is string && data.shopSlug.size() >= 1 && data.shopSlug.size() <= 80 && data.shopSlug.matches('^[a-zA-Z0-9_\\-]+$')))
+        && (!('shopHeadline' in data) || (data.shopHeadline is string && data.shopHeadline.size() <= 160))
+        && (!('shopDescription' in data) || (data.shopDescription is string && data.shopDescription.size() <= 400))
+        && (!('shopBannerUrl' in data) || (data.shopBannerUrl is string && data.shopBannerUrl.size() <= 500))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('shopPublished' in data) || data.shopPublished is bool)
+        && (!('acceptedPayments' in data) || (data.acceptedPayments is list && data.acceptedPayments.size() <= 10 && (data.acceptedPayments.size() == 0 || data.acceptedPayments[0] is string)))
+        && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 500))
+        && (!('momoPayInfo' in data) || (data.momoPayInfo is string && data.momoPayInfo.size() <= 160))
+        && (!('airtelPayInfo' in data) || (data.airtelPayInfo is string && data.airtelPayInfo.size() <= 160))
+        && (!('bankTransferInfo' in data) || (data.bankTransferInfo is string && data.bankTransferInfo.size() <= 200))
+        && (!('deliveryInfo' in data) || (data.deliveryInfo is string && data.deliveryInfo.size() <= 200))
+        && (!('categoryOrder' in data) || (data.categoryOrder is list && data.categoryOrder.size() <= 30 && (data.categoryOrder.size() == 0 || data.categoryOrder[0] is string)))
+        && data.seeded is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAgentConfig(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'role', 'channel', 'channelHandle',
+          'instructions', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'role', 'channel', 'channelHandle',
+          'instructions', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 100
+        && data.channel is string && isValidBotChannel(data.channel)
+        && data.channelHandle is string && data.channelHandle.size() >= 1 && data.channelHandle.size() <= 100
+        && data.instructions is string && data.instructions.size() <= 1000
+        && data.status is string && data.status in ['active', 'paused']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkerContact(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'role', 'phone', 'channel',
+          'channelHandle', 'assignedAgentId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'role', 'phone', 'channel',
+          'channelHandle', 'assignedAgentId', 'status', 'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 80
+        && data.phone is string && data.phone.size() >= 1 && data.phone.size() <= 40
+        && data.channel is string && isValidBotChannel(data.channel)
+        && data.channelHandle is string && data.channelHandle.size() >= 1 && data.channelHandle.size() <= 80
+        && data.assignedAgentId is string && data.assignedAgentId.size() >= 1 && data.assignedAgentId.size() <= 128
+        && data.status is string && data.status in ['active', 'inactive']
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReceiptEmailLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'toEmail', 'subject', 'bodyText', 'amount',
+          'currency', 'agentName', 'status', 'sentAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'toEmail', 'subject', 'bodyText', 'amount',
+          'currency', 'agentName', 'status', 'sentAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.toEmail is string && data.toEmail.size() >= 3 && data.toEmail.size() <= 200
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 200
+        && data.bodyText is string && data.bodyText.size() >= 1 && data.bodyText.size() <= 2000
+        && data.amount is number && data.amount >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && data.agentName is string && data.agentName.size() >= 1 && data.agentName.size() <= 100
+        && data.status is string && data.status in ['sent', 'queued']
+        && data.sentAtIso is string && data.sentAtIso.size() >= 8 && data.sentAtIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'sku', 'name', 'category', 'unit', 'costPrice',
+          'sellingPrice', 'stockQty', 'reorderLevel', 'currency',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'sku', 'name', 'category', 'unit', 'costPrice',
+          'sellingPrice', 'stockQty', 'reorderLevel', 'currency',
+          'description', 'imageUrl', 'publishedToShop', 'featuredInShop',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.costPrice is number && data.costPrice >= 0
+        && data.sellingPrice is number && data.sellingPrice >= 0
+        && data.stockQty is number && data.stockQty >= 0
+        && data.reorderLevel is number && data.reorderLevel >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('publishedToShop' in data) || data.publishedToShop is bool)
+        && (!('featuredInShop' in data) || data.featuredInShop is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidParty(data) {
+      return data.keys().hasAll(['ownerId', 'type', 'name', 'balance', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'type', 'name', 'phone', 'channelHandle',
+          'balance', 'currency', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.type is string && data.type in ['customer', 'supplier']
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('channelHandle' in data) || (data.channelHandle is string && data.channelHandle.size() <= 80))
+        && data.balance is number
+        && data.currency is string && isValidCurrency(data.currency)
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'title', 'amount', 'currency',
+          'paymentMethod', 'status', 'channel', 'occurredAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'category', 'partyName',
+          'itemId', 'itemName', 'quantity', 'unitPrice', 'amount',
+          'currency', 'paymentMethod', 'status', 'channel', 'agentName',
+          'workerName', 'proofId', 'occurredAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.kind is string && data.kind in ['sale', 'purchase', 'expense']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && (!('category' in data) || (data.category is string && data.category.size() <= 80))
+        && (!('partyName' in data) || (data.partyName is string && data.partyName.size() <= 140))
+        && (!('itemId' in data) || (data.itemId is string && data.itemId.size() <= 128))
+        && (!('itemName' in data) || (data.itemName is string && data.itemName.size() <= 140))
+        && (!('quantity' in data) || (data.quantity is number && data.quantity >= 0))
+        && (!('unitPrice' in data) || (data.unitPrice is number && data.unitPrice >= 0))
+        && data.amount is number && data.amount >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && data.paymentMethod is string && isValidPaymentMethod(data.paymentMethod)
+        && data.status is string && data.status in ['posted', 'pending_review', 'rejected']
+        && data.channel is string && isValidChannel(data.channel)
+        && (!('agentName' in data) || (data.agentName is string && data.agentName.size() <= 100))
+        && (!('workerName' in data) || (data.workerName is string && data.workerName.size() <= 120))
+        && (!('proofId' in data) || (data.proofId is string && data.proofId.size() <= 128))
+        && data.occurredAt is string && data.occurredAt.size() >= 8 && data.occurredAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'quoteNumber', 'customerName', 'summary',
+          'totalAmount', 'currency', 'status', 'validUntil',
+          'channel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'quoteNumber', 'customerName', 'summary',
+          'totalAmount', 'currency', 'status', 'validUntil',
+          'channel', 'proofId', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.quoteNumber is string && data.quoteNumber.size() >= 1 && data.quoteNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && data.status is string && data.status in ['draft', 'sent', 'accepted', 'expired']
+        && data.validUntil is string && data.validUntil.size() >= 8 && data.validUntil.size() <= 40
+        && data.channel is string && isValidChannel(data.channel)
+        && (!('proofId' in data) || (data.proofId is string && data.proofId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPendingMutationMap(m) {
+      return m is map
+        && m.keys().hasAll(['kind', 'actionType', 'title', 'currency', 'confidence', 'reviewStatus'])
+        && m.keys().hasOnly([
+          'kind', 'actionType', 'title', 'amount', 'currency', 'paymentMethod', 'category',
+          'partyName', 'partyType', 'partyPhone', 'partyNotes', 'balanceDelta',
+          'itemName', 'itemSku', 'itemCategory', 'itemUnit', 'itemDescription', 'publishedToShop',
+          'costPrice', 'sellingPrice', 'stockQty', 'reorderLevel', 'quantity', 'quantityDelta', 'unitPrice',
+          'validDays', 'docType', 'dueDays', 'taxRate', 'lineItems', 'summary',
+          'targetType', 'targetName', 'fieldName', 'newValue', 'toEmail', 'emailSubject', 'emailBody',
+          'confidence', 'reviewStatus', 'reviewReason'
+        ])
+        && m.kind is string && m.kind.size() <= 40
+        && m.actionType is string && m.actionType.size() <= 40
+        && m.title is string && m.title.size() <= 300
+        && m.currency is string && isValidCurrency(m.currency)
+        && m.confidence is number && m.confidence >= 0 && m.confidence <= 1
+        && m.reviewStatus is string && m.reviewStatus in ['approved', 'pending_review', 'rejected']
+        && (!('lineItems' in m) || (m.lineItems is list && m.lineItems.size() <= 20));
+    }
+
+    function isValidProofLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'channel', 'senderName', 'actionType',
+          'confidence', 'reviewStatus', 'agentReply', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'channel', 'agentName', 'workerName', 'senderName', 'senderHandle', 'actionType',
+          'rawText', 'voiceTranscript', 'mediaUrl', 'mediaType',
+          'extractedSummary', 'confidence', 'reviewStatus', 'reviewReason',
+          'agentReply', 'linkedRecordId', 'linkedRecordType', 'pendingMutation', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.channel is string && isValidChannel(data.channel)
+        && (!('agentName' in data) || (data.agentName is string && data.agentName.size() <= 100))
+        && (!('workerName' in data) || (data.workerName is string && data.workerName.size() <= 120))
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+        && (!('senderHandle' in data) || (data.senderHandle is string && data.senderHandle.size() <= 120))
+        && data.actionType is string && data.actionType in [
+          'record_sale', 'record_expense', 'record_purchase',
+          'adjust_stock', 'create_quotation', 'create_invoice', 'upsert_party',
+          'upsert_item', 'update_field', 'send_receipt_email', 'summary_query'
+        ]
+        && (!('rawText' in data) || (data.rawText is string && data.rawText.size() <= 2000))
+        && (!('voiceTranscript' in data) || (data.voiceTranscript is string && data.voiceTranscript.size() <= 2000))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 500))
+        && (!('mediaType' in data) || (data.mediaType is string && data.mediaType.size() <= 60))
+        && (!('extractedSummary' in data) || (data.extractedSummary is string && data.extractedSummary.size() <= 1000))
+        && data.confidence is number && data.confidence >= 0 && data.confidence <= 1
+        && data.reviewStatus is string && data.reviewStatus in ['approved', 'pending_review', 'rejected']
+        && (!('reviewReason' in data) || (data.reviewReason is string && data.reviewReason.size() <= 300))
+        && data.agentReply is string && data.agentReply.size() <= 2000
+        && (!('linkedRecordId' in data) || (data.linkedRecordId is string && data.linkedRecordId.size() <= 128))
+        && (!('linkedRecordType' in data) || (data.linkedRecordType is string && data.linkedRecordType.size() <= 40))
+        && (!('pendingMutation' in data) || isValidPendingMutationMap(data.pendingMutation))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusinessDocument(data) {
+      return data.keys().hasAll([
+          'ownerId', 'docType', 'docNumber', 'customerName', 'summary',
+          'lineItems', 'subtotal', 'taxRate', 'taxAmount', 'totalAmount',
+          'paidAmount', 'currency', 'paymentMethod', 'status', 'issueDate',
+          'channel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'docType', 'docNumber', 'customerName', 'customerPhone',
+          'customerEmail', 'summary', 'lineItems', 'subtotal', 'taxRate',
+          'taxAmount', 'totalAmount', 'paidAmount', 'currency', 'paymentMethod',
+          'status', 'issueDate', 'dueDate', 'notes', 'channel', 'agentName',
+          'linkedTransactionId', 'proofId', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.docType is string && data.docType in ['invoice', 'receipt']
+        && data.docNumber is string && data.docNumber.size() >= 1 && data.docNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140
+        && (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 40))
+        && (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 200))
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 20 && data.lineItems[0] is map
+        && data.subtotal is number && data.subtotal >= 0
+        && data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100
+        && data.taxAmount is number && data.taxAmount >= 0
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && data.paymentMethod is string && isValidPaymentMethod(data.paymentMethod)
+        && data.status is string && data.status in ['paid', 'partial', 'unpaid', 'overdue']
+        && data.issueDate is string && data.issueDate.size() >= 8 && data.issueDate.size() <= 40
+        && (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 40))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.channel is string && isValidChannel(data.channel)
+        && (!('agentName' in data) || (data.agentName is string && data.agentName.size() <= 100))
+        && (!('linkedTransactionId' in data) || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128))
+        && (!('proofId' in data) || (data.proofId is string && data.proofId.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopOrder(data) {
+      return data.keys().hasAll([
+          'ownerId', 'orderNumber', 'customerName', 'customerPhone',
+          'items', 'totalAmount', 'currency', 'preferredPayment',
+          'status', 'channel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orderNumber', 'customerName', 'customerPhone',
+          'deliveryNote', 'items', 'totalAmount', 'currency',
+          'preferredPayment', 'status', 'channel', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 140
+        && data.customerPhone is string && data.customerPhone.size() >= 1 && data.customerPhone.size() <= 40
+        && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300))
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && data.preferredPayment is string && isValidPaymentMethod(data.preferredPayment)
+        && data.status is string && data.status in ['new', 'confirmed', 'fulfilled', 'cancelled']
+        && data.channel is string && isValidChannel(data.channel)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicStorefront(data, shopSlug) {
+      return data.keys().hasAll([
+          'ownerId', 'businessId', 'shopSlug', 'businessName',
+          'city', 'country', 'defaultCurrency', 'shopPublished',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'businessId', 'shopSlug', 'businessName', 'industry',
+          'city', 'country', 'defaultCurrency', 'shopHeadline', 'shopDescription',
+          'shopBannerUrl', 'logoUrl', 'whatsappHandle', 'telegramHandle', 'acceptedPayments',
+          'paymentInstructions', 'momoPayInfo', 'airtelPayInfo', 'bankTransferInfo',
+          'deliveryInfo', 'categoryOrder', 'shopPublished', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.businessId is string && isValidId(data.businessId)
+        && data.shopSlug is string && data.shopSlug == shopSlug && data.shopSlug.size() <= 80
+        && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 140
+        && (!('industry' in data) || (data.industry is string && data.industry.size() <= 80))
+        && data.city is string && data.city.size() >= 1 && data.city.size() <= 80
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 80
+        && data.defaultCurrency is string && isValidCurrency(data.defaultCurrency)
+        && (!('shopHeadline' in data) || (data.shopHeadline is string && data.shopHeadline.size() <= 160))
+        && (!('shopDescription' in data) || (data.shopDescription is string && data.shopDescription.size() <= 400))
+        && (!('shopBannerUrl' in data) || (data.shopBannerUrl is string && data.shopBannerUrl.size() <= 500))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 500))
+        && (!('whatsappHandle' in data) || (data.whatsappHandle is string && data.whatsappHandle.size() <= 80))
+        && (!('telegramHandle' in data) || (data.telegramHandle is string && data.telegramHandle.size() <= 80))
+        && (!('acceptedPayments' in data) || (data.acceptedPayments is list && data.acceptedPayments.size() <= 10 && (data.acceptedPayments.size() == 0 || data.acceptedPayments[0] is string)))
+        && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 500))
+        && (!('momoPayInfo' in data) || (data.momoPayInfo is string && data.momoPayInfo.size() <= 160))
+        && (!('airtelPayInfo' in data) || (data.airtelPayInfo is string && data.airtelPayInfo.size() <= 160))
+        && (!('bankTransferInfo' in data) || (data.bankTransferInfo is string && data.bankTransferInfo.size() <= 200))
+        && (!('deliveryInfo' in data) || (data.deliveryInfo is string && data.deliveryInfo.size() <= 200))
+        && (!('categoryOrder' in data) || (data.categoryOrder is list && data.categoryOrder.size() <= 30 && (data.categoryOrder.size() == 0 || data.categoryOrder[0] is string)))
+        && data.shopPublished is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProduct(data) {
+      return data.keys().hasAll([
+          'ownerId', 'businessId', 'sku', 'name', 'category',
+          'unit', 'sellingPrice', 'stockQty', 'currency', 'published',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'businessId', 'sku', 'name', 'category',
+          'unit', 'sellingPrice', 'stockQty', 'currency',
+          'description', 'imageUrl', 'published', 'featured',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.businessId is string && isValidId(data.businessId)
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.sellingPrice is number && data.sellingPrice >= 0
+        && data.stockQty is number && data.stockQty >= 0
+        && data.currency is string && isValidCurrency(data.currency)
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && data.published is bool
+        && (!('featured' in data) || data.featured is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusinessResource(data) {
+      return data.keys().hasAll([
+          'ownerId', 'kind', 'title', 'shareWithCustomers', 'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'kind', 'title', 'description', 'url', 'imageUrl',
+          'paymentDetails', 'linkedItemId', 'linkedItemName', 'shareWithCustomers',
+          'createdAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.kind is string && data.kind in ['product_video', 'store_video', 'payment_qr', 'payment_link', 'document_link']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (!('url' in data) || (data.url is string && data.url.size() <= 500))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('paymentDetails' in data) || (data.paymentDetails is string && data.paymentDetails.size() <= 300))
+        && (!('linkedItemId' in data) || (data.linkedItemId is string && data.linkedItemId.size() <= 128))
+        && (!('linkedItemName' in data) || (data.linkedItemName is string && data.linkedItemName.size() <= 160))
+        && data.shareWithCustomers is bool
+        && data.createdAtIso is string && data.createdAtIso.size() >= 8 && data.createdAtIso.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isEmailVerified()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'avatarUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /businesses/{businessId} {
+      allow get: if isValidId(businessId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(businessId)
+        && isEmailVerified()
+        && isValidBusiness(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(businessId)
+        && isEmailVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidBusiness(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'industry', 'country', 'city', 'defaultCurrency', 'highValueThreshold',
+          'whatsappHandle', 'telegramHandle', 'shopSlug', 'shopHeadline', 'shopDescription',
+          'shopBannerUrl', 'logoUrl', 'shopPublished', 'acceptedPayments', 'paymentInstructions',
+          'momoPayInfo', 'airtelPayInfo', 'bankTransferInfo', 'deliveryInfo', 'categoryOrder',
+          'seeded', 'updatedAt'
+        ]);
+      allow delete: if isValidId(businessId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+
+      match /agents/{agentId} {
+        allow get: if isValidId(businessId) && isValidId(agentId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(agentId)
+          && isEmailVerified()
+          && isValidAgentConfig(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(agentId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidAgentConfig(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'role', 'channel', 'channelHandle', 'instructions', 'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(businessId) && isValidId(agentId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /workers/{workerId} {
+        allow get: if isValidId(businessId) && isValidId(workerId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(workerId)
+          && isEmailVerified()
+          && isValidWorkerContact(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(workerId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidWorkerContact(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'role', 'phone', 'channel', 'channelHandle', 'assignedAgentId', 'status', 'photoUrl', 'updatedAt'
+          ]);
+        allow delete: if isValidId(businessId) && isValidId(workerId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /receiptEmails/{emailId} {
+        allow get: if isValidId(businessId) && isValidId(emailId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(emailId)
+          && isEmailVerified()
+          && isValidReceiptEmailLog(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /items/{itemId} {
+        allow get: if isValidId(businessId) && isValidId(itemId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(itemId)
+          && isEmailVerified()
+          && isValidItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(itemId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidItem(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['stockQty', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['publishedToShop', 'featuredInShop', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'sku', 'name', 'category', 'unit', 'costPrice', 'sellingPrice',
+              'stockQty', 'reorderLevel', 'currency', 'description', 'imageUrl',
+              'publishedToShop', 'featuredInShop', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(businessId) && isValidId(itemId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /parties/{partyId} {
+        allow get: if isValidId(businessId) && isValidId(partyId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(partyId)
+          && isEmailVerified()
+          && isValidParty(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(partyId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidParty(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'name', 'phone', 'channelHandle', 'balance', 'currency', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(businessId) && isValidId(partyId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /transactions/{txId} {
+        allow get: if isValidId(businessId) && isValidId(txId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(txId)
+          && isEmailVerified()
+          && isValidTransaction(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(txId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && existing().status != 'rejected'
+          && isValidTransaction(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'partyName', 'amount', 'currency', 'paymentMethod', 'status', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(businessId) && isValidId(txId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /quotations/{quotationId} {
+        allow get: if isValidId(businessId) && isValidId(quotationId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(quotationId)
+          && isEmailVerified()
+          && isValidQuotation(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(quotationId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidQuotation(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'summary', 'totalAmount', 'currency', 'status', 'validUntil', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(businessId) && isValidId(quotationId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /documents/{docId} {
+        allow get: if isValidId(businessId) && isValidId(docId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(docId)
+          && isEmailVerified()
+          && isValidBusinessDocument(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(docId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidBusinessDocument(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'paymentMethod', 'status', 'linkedTransactionId', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'customerName', 'customerPhone', 'customerEmail', 'summary', 'lineItems',
+              'subtotal', 'taxRate', 'taxAmount', 'totalAmount', 'paidAmount',
+              'currency', 'paymentMethod', 'status', 'dueDate', 'notes', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(businessId) && isValidId(docId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /shopOrders/{orderId} {
+        allow get: if isValidId(businessId) && isValidId(orderId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(orderId)
+          && isEmailVerified()
+          && isValidShopOrder(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(orderId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && existing().status != 'cancelled'
+          && isValidShopOrder(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(businessId) && isValidId(orderId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+
+      match /proofLogs/{proofId} {
+        allow get: if isValidId(businessId) && isValidId(proofId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(proofId)
+          && isEmailVerified()
+          && isValidProofLog(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(proofId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && existing().reviewStatus != 'rejected'
+          && isValidProofLog(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'reviewStatus', 'reviewReason', 'linkedRecordId', 'linkedRecordType', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /resources/{resourceId} {
+        allow get: if isValidId(businessId) && isValidId(resourceId) && isSignedIn() && existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(businessId) && isValidId(resourceId)
+          && isEmailVerified()
+          && isValidBusinessResource(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId);
+        allow update: if isValidId(businessId) && isValidId(resourceId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidBusinessResource(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'title', 'description', 'url', 'imageUrl', 'paymentDetails',
+            'linkedItemId', 'linkedItemName', 'shareWithCustomers', 'createdAtIso', 'updatedAt'
+          ]);
+        allow delete: if isValidId(businessId) && isValidId(resourceId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // Public Shareable Storefront (Zero PII — only catalog & display info)
+    match /storefronts/{shopSlug} {
+      allow get: if isValidId(shopSlug) && (
+        existing().shopPublished == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(shopSlug)
+        && isEmailVerified()
+        && isValidPublicStorefront(incoming(), shopSlug)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isBusinessOwner(incoming().businessId);
+      allow update: if isValidId(shopSlug)
+        && isEmailVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidPublicStorefront(incoming(), shopSlug)
+        && incoming().ownerId == existing().ownerId
+        && incoming().businessId == existing().businessId
+        && incoming().shopSlug == existing().shopSlug
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isBusinessOwner(existing().businessId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'businessName', 'industry', 'city', 'country', 'defaultCurrency',
+          'shopHeadline', 'shopDescription', 'shopBannerUrl', 'logoUrl',
+          'whatsappHandle', 'telegramHandle', 'acceptedPayments',
+          'paymentInstructions', 'momoPayInfo', 'airtelPayInfo', 'bankTransferInfo',
+          'deliveryInfo', 'categoryOrder', 'shopPublished', 'updatedAt'
+        ]);
+      allow delete: if isValidId(shopSlug) && isEmailVerified() && existing().ownerId == request.auth.uid;
+
+      match /products/{itemId} {
+        allow get: if isValidId(shopSlug) && isValidId(itemId) && (
+          (existing().published == true && isPublishedStorefront(shopSlug)) ||
+          (isSignedIn() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if (resource.data.published == true && isPublishedStorefront(shopSlug)) ||
+          (isSignedIn() && resource.data.ownerId == request.auth.uid);
+        allow create: if isValidId(shopSlug) && isValidId(itemId)
+          && isEmailVerified()
+          && isValidPublicProduct(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(incoming().businessId);
+        allow update: if isValidId(shopSlug) && isValidId(itemId)
+          && isEmailVerified()
+          && existing().ownerId == request.auth.uid
+          && isValidPublicProduct(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().businessId == existing().businessId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isBusinessOwner(existing().businessId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'sku', 'name', 'category', 'unit', 'sellingPrice', 'stockQty',
+            'currency', 'description', 'imageUrl', 'published', 'featured', 'updatedAt'
+          ]);
+        allow delete: if isValidId(shopSlug) && isValidId(itemId) && isEmailVerified() && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

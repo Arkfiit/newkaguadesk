@@ -1,0 +1,6 @@
+{
+  "name": "KAGUA DESK",
+  "description": "Mobile-first business operations & AI ledger platform for African SMEs powered by WhatsApp and Telegram agents.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

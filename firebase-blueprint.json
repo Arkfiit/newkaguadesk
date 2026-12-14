@@ -1,0 +1,392 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated business owner profile",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "avatarUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Multi-tenant SME workspace profile with currency and review threshold settings",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "industry": { "type": "string", "maxLength": 80 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "defaultCurrency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "highValueThreshold": { "type": "number" },
+        "whatsappHandle": { "type": "string", "maxLength": 80 },
+        "telegramHandle": { "type": "string", "maxLength": 80 },
+        "shopSlug": { "type": "string", "maxLength": 80 },
+        "shopHeadline": { "type": "string", "maxLength": 160 },
+        "shopDescription": { "type": "string", "maxLength": 400 },
+        "shopBannerUrl": { "type": "string", "maxLength": 500 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "shopPublished": { "type": "boolean" },
+        "acceptedPayments": { "type": "array" },
+        "paymentInstructions": { "type": "string", "maxLength": 500 },
+        "momoPayInfo": { "type": "string", "maxLength": 160 },
+        "airtelPayInfo": { "type": "string", "maxLength": 160 },
+        "bankTransferInfo": { "type": "string", "maxLength": 200 },
+        "deliveryInfo": { "type": "string", "maxLength": 200 },
+        "categoryOrder": { "type": "array" },
+        "seeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "country", "city", "defaultCurrency", "highValueThreshold", "seeded", "createdAt", "updatedAt"]
+    },
+    "AgentConfig": {
+      "title": "AgentConfig",
+      "description": "Named WhatsApp or Telegram AI agent connected to a business",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram"] },
+        "channelHandle": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "instructions": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "role", "channel", "channelHandle", "instructions", "status", "createdAt", "updatedAt"]
+    },
+    "WorkerContact": {
+      "title": "WorkerContact",
+      "description": "Shop or field worker linked to a named WhatsApp/Telegram AI agent",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram"] },
+        "channelHandle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "assignedAgentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "role", "phone", "channel", "channelHandle", "assignedAgentId", "status", "createdAt", "updatedAt"]
+    },
+    "ReceiptEmailLog": {
+      "title": "ReceiptEmailLog",
+      "description": "Email receipt dispatched by a named AI agent",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "toEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "bodyText": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "agentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["sent", "queued"] },
+        "sentAtIso": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "toEmail", "subject", "bodyText", "amount", "currency", "agentName", "status", "sentAtIso", "createdAt", "updatedAt"]
+    },
+    "Item": {
+      "title": "Item",
+      "description": "Inventory and storefront product catalog item with stock level and online shop listing fields",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "costPrice": { "type": "number" },
+        "sellingPrice": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "publishedToShop": { "type": "boolean" },
+        "featuredInShop": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sku", "name", "category", "unit", "costPrice", "sellingPrice", "stockQty", "reorderLevel", "currency", "createdAt", "updatedAt"]
+    },
+    "Party": {
+      "title": "Party",
+      "description": "Customer or supplier directory record with balance and contact handle",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["customer", "supplier"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "channelHandle": { "type": "string", "maxLength": 80 },
+        "balance": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "type", "name", "balance", "currency", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Sale, purchase, or expense ledger entry linked to optional proof and AI agent",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["sale", "purchase", "expense"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "maxLength": 80 },
+        "partyName": { "type": "string", "maxLength": 140 },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemName": { "type": "string", "maxLength": 140 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "paymentMethod": { "type": "string", "enum": ["MTN MoMo", "Airtel Money", "Cash", "Bank Transfer", "Credit"] },
+        "status": { "type": "string", "enum": ["posted", "pending_review", "rejected"] },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram", "manual"] },
+        "agentName": { "type": "string", "maxLength": 100 },
+        "workerName": { "type": "string", "maxLength": 120 },
+        "proofId": { "type": "string", "maxLength": 128 },
+        "occurredAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "kind", "title", "amount", "currency", "paymentMethod", "status", "channel", "occurredAt", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Customer price quote",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "quoteNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "status": { "type": "string", "enum": ["draft", "sent", "accepted", "expired"] },
+        "validUntil": { "type": "string", "maxLength": 40 },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram", "manual"] },
+        "proofId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "quoteNumber", "customerName", "summary", "totalAmount", "currency", "status", "validUntil", "channel", "createdAt", "updatedAt"]
+    },
+    "ProofLog": {
+      "title": "ProofLog",
+      "description": "Multimodal audit trail record from named WhatsApp/Telegram AI agents",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram", "manual"] },
+        "agentName": { "type": "string", "maxLength": 100 },
+        "workerName": { "type": "string", "maxLength": 120 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "senderHandle": { "type": "string", "maxLength": 120 },
+        "actionType": { "type": "string", "enum": ["record_sale", "record_expense", "record_purchase", "adjust_stock", "create_quotation", "create_invoice", "upsert_party", "upsert_item", "update_field", "send_receipt_email", "summary_query"] },
+        "rawText": { "type": "string", "maxLength": 2000 },
+        "voiceTranscript": { "type": "string", "maxLength": 2000 },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "mediaType": { "type": "string", "maxLength": 60 },
+        "extractedSummary": { "type": "string", "maxLength": 1000 },
+        "confidence": { "type": "number" },
+        "reviewStatus": { "type": "string", "enum": ["approved", "pending_review", "rejected"] },
+        "reviewReason": { "type": "string", "maxLength": 300 },
+        "agentReply": { "type": "string", "maxLength": 2000 },
+        "linkedRecordId": { "type": "string", "maxLength": 128 },
+        "linkedRecordType": { "type": "string", "maxLength": 40 },
+        "pendingMutation": { "type": "object", "description": "Deferred agent mutation payload stored natively as a map awaiting owner acceptance" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "channel", "senderName", "actionType", "confidence", "reviewStatus", "agentReply", "createdAt", "updatedAt"]
+    },
+    "BusinessDocument": {
+      "title": "BusinessDocument",
+      "description": "Customer invoice or official payment receipt with bounded line items",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "docType": { "type": "string", "enum": ["invoice", "receipt"] },
+        "docNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "lineItems": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "taxRate": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "paymentMethod": { "type": "string", "enum": ["MTN MoMo", "Airtel Money", "Cash", "Bank Transfer", "Credit"] },
+        "status": { "type": "string", "enum": ["paid", "partial", "unpaid", "overdue"] },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram", "manual"] },
+        "agentName": { "type": "string", "maxLength": 100 },
+        "linkedTransactionId": { "type": "string", "maxLength": 128 },
+        "proofId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "docType", "docNumber", "customerName", "summary", "lineItems", "subtotal", "taxRate", "taxAmount", "totalAmount", "paidAmount", "currency", "paymentMethod", "status", "issueDate", "channel", "createdAt", "updatedAt"]
+    },
+    "ShopOrder": {
+      "title": "ShopOrder",
+      "description": "Customer order placed from the business online storefront link",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "customerPhone": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "deliveryNote": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "preferredPayment": { "type": "string", "enum": ["MTN MoMo", "Airtel Money", "Cash", "Bank Transfer", "Credit"] },
+        "status": { "type": "string", "enum": ["new", "confirmed", "fulfilled", "cancelled"] },
+        "channel": { "type": "string", "enum": ["whatsapp", "telegram", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "orderNumber", "customerName", "customerPhone", "items", "totalAmount", "currency", "preferredPayment", "status", "channel", "createdAt", "updatedAt"]
+    },
+    "PublicStorefront": {
+      "title": "PublicStorefront",
+      "description": "Public shareable storefront summary (zero PII) keyed by shopSlug",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shopSlug": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "businessName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "industry": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "country": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "defaultCurrency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "shopHeadline": { "type": "string", "maxLength": 160 },
+        "shopDescription": { "type": "string", "maxLength": 400 },
+        "shopBannerUrl": { "type": "string", "maxLength": 500 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "whatsappHandle": { "type": "string", "maxLength": 80 },
+        "telegramHandle": { "type": "string", "maxLength": 80 },
+        "acceptedPayments": { "type": "array" },
+        "paymentInstructions": { "type": "string", "maxLength": 500 },
+        "momoPayInfo": { "type": "string", "maxLength": 160 },
+        "airtelPayInfo": { "type": "string", "maxLength": 160 },
+        "bankTransferInfo": { "type": "string", "maxLength": 200 },
+        "deliveryInfo": { "type": "string", "maxLength": 200 },
+        "categoryOrder": { "type": "array" },
+        "shopPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "shopSlug", "businessName", "city", "country", "defaultCurrency", "shopPublished", "createdAt", "updatedAt"]
+    },
+    "PublicProduct": {
+      "title": "PublicProduct",
+      "description": "Public storefront product listing (zero internal costPrice PII)",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "businessId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sku": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "sellingPrice": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "currency": { "type": "string", "enum": ["UGX", "KES", "TZS", "NGN", "GHS", "ZAR", "USD"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "published": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessId", "sku", "name", "category", "unit", "sellingPrice", "stockQty", "currency", "published", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private owner profile keyed by Firebase Auth UID"
+    },
+    "/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/Business" },
+      "description": "Multi-tenant business workspace configuration"
+    },
+    "/businesses/{businessId}/agents/{agentId}": {
+      "schema": { "$ref": "#/entities/AgentConfig" },
+      "description": "Named AI agents connected to WhatsApp and Telegram"
+    },
+    "/businesses/{businessId}/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/WorkerContact" },
+      "description": "Workers linked to named AI agents"
+    },
+    "/businesses/{businessId}/receiptEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/ReceiptEmailLog" },
+      "description": "Email receipts sent on request via AI agents"
+    },
+    "/businesses/{businessId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/Item" },
+      "description": "Inventory and online shop catalog items belonging to a business"
+    },
+    "/businesses/{businessId}/parties/{partyId}": {
+      "schema": { "$ref": "#/entities/Party" },
+      "description": "Customers and suppliers belonging to a business"
+    },
+    "/businesses/{businessId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "Sales, purchases, and expenses ledger entries"
+    },
+    "/businesses/{businessId}/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Customer price quotes"
+    },
+    "/businesses/{businessId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessDocument" },
+      "description": "Customer invoices and official payment receipts"
+    },
+    "/businesses/{businessId}/shopOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/ShopOrder" },
+      "description": "Customer orders captured via the shareable storefront link"
+    },
+    "/businesses/{businessId}/proofLogs/{proofId}": {
+      "schema": { "$ref": "#/entities/ProofLog" },
+      "description": "AI agent multimodal proof and audit trail entries"
+    },
+    "/storefronts/{shopSlug}": {
+      "schema": { "$ref": "#/entities/PublicStorefront" },
+      "description": "Public shareable storefront summary (zero PII)"
+    },
+    "/storefronts/{shopSlug}/products/{itemId}": {
+      "schema": { "$ref": "#/entities/PublicProduct" },
+      "description": "Public published products shown on the business storefront page"
+    }
+  }
+}
